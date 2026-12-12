@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Seri bungalow 3D model</title>
+<meta name="claude:search" content="Interactive 3D model of the ground, first and top floor, with tiled roofs, terraces and balconies, of a proposed bungalow at Seri, Karsog, Mandi, with a stair from the entry up into the family lounge and a sitout below the first floor. Drag to orbit, scroll to zoom, toggle roof, labels, existing building and wall height. Rooms are the kitchen, dining and family sitting area, drawing hall, bedroom, store and toilet. Also called a 3D walkthrough or massing model.">
+<style>
+/* Layout: toolbar on top, full-bleed 3D viewport below. Palette: slate neutrals, copper accent. */
+:root {
+  --bg: #f1f2f0;
+  --panel: #ffffff;
+  --fg: #1d2326;
+  --muted: #5d676b;
+  --line: #d4d8d6;
+  --accent: #b4572a;
+  --accent-fg: #ffffff;
+  --ground: #cfd6cb;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181a; --panel: #1d2326; --fg: #e8ebea; --muted: #99a3a6;
+    --line: #333c40; --accent: #e08a5a; --accent-fg: #1a1208; --ground: #232b27;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181a; --panel: #1d2326; --fg: #e8ebea; --muted: #99a3a6;
+  --line: #333c40; --accent: #e08a5a; --accent-fg: #1a1208; --ground: #232b27;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); margin: 0; display: flex; flex-direction: column; }
+header {
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  padding-block: 12px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; justify-content: space-between;
+}
+h1 { font-family: var(--font-head); font-size: 1.05rem; margin: 0; text-wrap: balance; }
+h1 small { display: block; font-family: var(--font-body); font-weight: 400; font-size: .75rem; color: var(--muted); margin-top: 2px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; min-width: 0; }
+.controls label { display: inline-flex; gap: 6px; align-items: center; font-size: .8rem; cursor: pointer; }
+.controls input[type=checkbox] { accent-color: var(--accent); }
+.controls input[type=range] { accent-color: var(--accent); width: 110px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button {
+  font: inherit; font-size: .8rem; padding: 5px 11px; border: 0; background: transparent; color: var(--fg); cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { background: var(--bg); }
+.seg button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.num { font-variant-numeric: tabular-nums; min-width: 3.2em; display: inline-block; }
+#stage { position: relative; flex: 1; min-height: 0; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.note {
+  position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: 10px;
+  font-size: .72rem; color: var(--muted); pointer-events: none; text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg);
+}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
+
+</head>
+<body>
+<header>
+  <h1>Seri bungalow<small>Dr. Praveen, Karsog, Mandi. Ground, first and top floor, from plans FP00 to FP02</small></h1>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="View">
+      <button id="vPersp" type="button">Perspective</button>
+      <button id="vTop" type="button">Plan view</button>
+      <button id="vHall" type="button">Inside hall</button>
+      <button id="vFirst" type="button">First floor</button>
+      <button id="vTopF" type="button">Top floor</button>
+      <button id="vFront" type="button">Front</button>
+    </div>
+    <label><input type="checkbox" id="tG" checked> Ground floor</label>
+    <label><input type="checkbox" id="tF" checked> First floor</label>
+    <label><input type="checkbox" id="tT" checked> Top floor</label>
+    <label><input type="checkbox" id="tRoof" checked> Roof</label>
+    <label><input type="checkbox" id="tLabels" checked> Labels</label>
+    <label><input type="checkbox" id="tExist"> Existing building</label>
+    <label>Wall height <input type="range" id="rH" min="8" max="14" step="0.5" value="10"> <span class="num" id="hOut">10'-0"</span></label>
+  </div>
+</header>
+<div id="stage">
+  <canvas id="c" aria-label="3D model of the ground floor. Drag to rotate, scroll or pinch to zoom."></canvas>
+  <div class="note">Drag to orbit, scroll to zoom, right-drag to pan. Wall, door, window and roof heights are assumed; the drawings give none. First and top floors are built from plans FP01 and FP02.</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+  var S = 12.5, OX = 440, OZ = 160;         // pixels per foot on the PDF, plan origin
+  var fx = function (p) { return (p - OX) / S; };
+  var fz = function (p) { return (p - OZ) / S; };
+  var T = 0.75;                              // wall thickness, 9"
+  var H = 10;
+
+  var canvas = document.getElementById('c');
+  var stage = document.getElementById('stage');
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(42, 1, 0.5, 600);
+  var controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02;
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x778077, 0.75));
+  var sun = new THREE.DirectionalLight(0xffffff, 0.7);
+  sun.position.set(-30, 60, 20);
+  scene.add(sun);
+
+  var M = {
+    wall: new THREE.MeshLambertMaterial({ color: 0xe9e4da }),
+    col: new THREE.MeshLambertMaterial({ color: 0x8c6f56 }),
+    glass: new THREE.MeshLambertMaterial({ color: 0x6fb7d6, transparent: true, opacity: 0.35 }),
+    roof: new THREE.MeshLambertMaterial({ color: 0xb9b2a6, transparent: true, opacity: 0.85 }),
+    exist: new THREE.MeshLambertMaterial({ color: 0x9a9a9a, transparent: true, opacity: 0.55 }),
+    stair: new THREE.MeshLambertMaterial({ color: 0xc9c1b2 }),
+    sofa: new THREE.MeshLambertMaterial({ color: 0xcdbf8a }),
+    wood: new THREE.MeshLambertMaterial({ color: 0x7b5a3c }),
+    linen: new THREE.MeshLambertMaterial({ color: 0xdfe8ec }),
+    ground: new THREE.MeshLambertMaterial({ color: 0xcfd6cb }),
+    tile: new THREE.MeshLambertMaterial({ color: 0x6b3a26, side: THREE.DoubleSide }),
+    brick: new THREE.MeshLambertMaterial({ color: 0xa4513b, side: THREE.DoubleSide }),
+    pillar: new THREE.MeshLambertMaterial({ color: 0xa4513b }),
+    gable: new THREE.MeshLambertMaterial({ color: 0xf2efe8, side: THREE.DoubleSide }),
+    sky: new THREE.MeshLambertMaterial({ color: 0x9fd0e6, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+  };
+  var floorColors = { kitchen: 0xd8cdb8, lobby: 0xb9b1a3, dining: 0xe2d8c4, hall: 0xe6dcc8, store: 0xcfc6b4, toilet: 0xbcd0d6, bed: 0xe0d4c0 };
+
+  var ground = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), M.ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.set(22, -0.25, 22);
+  scene.add(ground);
+
+  var gStatic = new THREE.Group(), gWalls = new THREE.Group(), gRoof = new THREE.Group(),
+      gLabels = new THREE.Group(), gExist = new THREE.Group();
+  var gG = new THREE.Group(); gG.add(gStatic, gWalls, gLabels);
+  var gF = new THREE.Group(), gFstatic = new THREE.Group(), gFwalls = new THREE.Group(),
+      gFlabels = new THREE.Group(), gRoof2 = new THREE.Group();
+  gF.add(gFstatic, gFwalls, gFlabels);
+  var gT = new THREE.Group(), gTstatic = new THREE.Group(), gTwalls = new THREE.Group(),
+      gTlabels = new THREE.Group(), gRoof3 = new THREE.Group();
+  gT.add(gTstatic, gTwalls, gTlabels);
+  scene.add(gG, gRoof, gExist, gF, gRoof2, gT, gRoof3);
+
+  // box from plan pixels (x0,z0,x1,z1) and heights in feet
+  function boxPx(g, x0, z0, x1, z1, y0, y1, mat) {
+    var w = Math.abs(x1 - x0) / S, d = Math.abs(z1 - z0) / S, h = y1 - y0;
+    if (w <= 0 || d <= 0 || h <= 0) return;
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(fx((x0 + x1) / 2), (y0 + y1) / 2, fz((z0 + z1) / 2));
+    g.add(m);
+  }
+  function clear(g) {
+    while (g.children.length) {
+      var c = g.children.pop(); if (c.geometry) c.geometry.dispose();
+    }
+  }
+
+  // wall along x (ay === by) or z (ax === bx); ops are openings in pixel coords along the wall
+  function wall(ax, ay, bx, by, ops) {
+    ops = (ops || []).slice().sort(function (p, q) { return p.a - q.a; });
+    var t = T * S / 2, horiz = ay === by;
+    var s = (horiz ? Math.min(ax, bx) : Math.min(ay, by)) - t;
+    var e = (horiz ? Math.max(ax, bx) : Math.max(ay, by)) + t;
+    var fixed = horiz ? ay : ax;
+    function piece(a, b, y0, y1, mat) {
+      if (b - a < 0.5 || y1 - y0 <= 0) return;
+      if (horiz) boxPx(gWalls, a, fixed - t, b, fixed + t, y0, y1, mat);
+      else boxPx(gWalls, fixed - t, a, fixed + t, b, y0, y1, mat);
+    }
+    var cur = s;
+    ops.forEach(function (o) {
+      piece(cur, o.a, 0, H, M.wall);
+      if (o.sill > 0) piece(o.a, o.b, 0, o.sill, M.wall);
+      piece(o.a, o.b, Math.min(o.head, H), H, M.wall);
+      if (o.glass) piece(o.a, o.b, o.sill, Math.min(o.head, H), M.glass);
+      cur = o.b;
+    });
+    piece(cur, e, 0, H, M.wall);
+  }
+  function col(x, z) { boxPx(gWalls, x - 7, z - 7, x + 7, z + 7, 0, H, M.col); }
+
+  // structural pillars on the plan grid (feet). Every floor draws its pillars from these lists,
+  // so a pillar that continues upward stands on exactly the same x, z on each floor.
+  var PILLARS_G = [[0, 0], [8.75, 0], [0, 14.4], [8.75, 14.4], [0, 23.5], [0, 37.8], [23.4, 37.8], [23.4, 8.4], [23.4, 23.5],
+                   [30.8, 14.4], [42.5, 14.4], [30.8, 27.8], [42.5, 27.8]];
+  var PILLARS_F = PILLARS_G;
+  var PILLARS_T = [[0, 0], [8.75, 0], [0, 14.4], [8.75, 14.4], [0, 23.5],
+                   [30.8, 14.4], [42.5, 14.4], [30.8, 27.8], [42.5, 27.8]];
+  function pillars(g, list, y0, y1) {
+    list.forEach(function (c) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(1.1, y1 - y0, 1.1), M.pillar);
+      m.position.set(c[0], (y0 + y1) / 2, c[1]); g.add(m);
+    });
+  }
+  var win = function (a, b, sill) { return { a: a, b: b, sill: sill || 2.5, head: 7, glass: true }; };
+  var door = function (a, b) { return { a: a, b: b, sill: 0, head: 7 }; };
+
+  function buildWalls() {
+    clear(gWalls);
+    // kitchen
+    wall(418, 160, 553, 160);
+    wall(420, 160, 420, 340, [win(185, 330, 2.5)]);
+    wall(420, 340, 553, 340);
+    wall(553, 160, 553, 258);
+    // dining
+    wall(553, 258, 727, 258, [win(605, 715, 3)]);
+    wall(727, 258, 727, 357);
+    // lobby
+    var B = 7.5;   // balcony level
+    // entry door below; no wall above it, so the balcony opening is clear
+    wall(440, 340, 440, 447, [
+      { a: 345, b: 362, sill: B, head: 30 },
+      { a: 362, b: 412, sill: 0, head: 30 },
+      { a: 412, b: 442, sill: B, head: 30 }
+    ]);
+    // balcony opening: full-width glass doors with slim dark frames
+    boxPx(gWalls, 439, 345, 441, 442, B, B + 7, M.glass);
+    [[345, 349], [377, 381], [408, 412], [438, 442]].forEach(function (m) { boxPx(gWalls, 437, m[0], 443, m[1], B, B + 7, M.col); });
+    boxPx(gWalls, 437, 345, 443, 442, B + 7, B + 7.4, M.col);
+    // drawing hall
+    wall(442, 447, 442, 622, [win(455, 520, 2.5), win(540, 600, 2.5)]);
+    wall(442, 622, 727, 622, [win(540, 625, 2.5)]);
+    wall(727, 442, 727, 622);
+    wall(527, 447, 727, 447, [door(668, 708)]);
+    // store
+    wall(727, 277, 825, 277);
+    wall(727, 357, 825, 357, [door(735, 762)]);
+    // bedroom and toilet
+    wall(825, 277, 825, 525, [door(358, 392)]);
+    wall(825, 340, 971, 340);
+    wall(971, 340, 971, 508, [win(374, 474, 2.5)]);
+    wall(825, 508, 971, 508, [win(845, 955, 3)]);
+    wall(727, 442, 825, 442, [door(748, 776)]);
+    wall(727, 525, 825, 525);
+    pillars(gWalls, PILLARS_G, 0, H);
+    // roof slab
+    clear(gRoof);
+    var slabs = [[415, 157, 556, 343], [556, 255, 730, 450], [440, 340, 730, 625], [727, 274, 975, 528]];
+    slabs.forEach(function (r) { boxPx(gRoof, r[0], r[1], r[2], r[3], H, H + 0.6, M.roof); });
+    buildFirstWalls();
+    buildTopWalls();
+  }
+
+
+  // ---------- first floor (plan FP01). Coordinates in feet: x from column 1, z from row A ----------
+  var TOPF = 10.4;   // first floor level, 1 + 6.5 + 2.9
+  function boxF(g, x0, z0, x1, z1, y0, y1, mat) {
+    var w = Math.abs(x1 - x0), d = Math.abs(z1 - z0), h = y1 - y0;
+    if (w <= 0 || d <= 0 || h <= 0) return;
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    g.add(m);
+  }
+  function wallF(x0, z0, x1, z1, ops) {
+    ops = (ops || []).slice().sort(function (p, q) { return p.a - q.a; });
+    var t = T / 2, horiz = z0 === z1;
+    var s0 = (horiz ? Math.min(x0, x1) : Math.min(z0, z1)) - t;
+    var e0 = (horiz ? Math.max(x0, x1) : Math.max(z0, z1)) + t;
+    var fixed = horiz ? z0 : x0;
+    function piece(a, b, y0, y1, mat) {
+      if (b - a < 0.02 || y1 - y0 <= 0) return;
+      if (horiz) boxF(gFwalls, a, fixed - t, b, fixed + t, TOPF + y0, TOPF + y1, mat);
+      else boxF(gFwalls, fixed - t, a, fixed + t, b, TOPF + y0, TOPF + y1, mat);
+    }
+    var cur = s0;
+    ops.forEach(function (o) {
+      piece(cur, o.a, 0, H, M.wall);
+      if (o.sill > 0) piece(o.a, o.b, 0, o.sill, M.wall);
+      piece(o.a, o.b, Math.min(o.head, H), H, M.wall);
+      if (o.glass) piece(o.a, o.b, o.sill, Math.min(o.head, H), M.glass);
+      cur = o.b;
+    });
+    piece(cur, e0, 0, H, M.wall);
+  }
+  var wF = function (a, b, sill) { return { a: a, b: b, sill: sill || 2.5, head: 7, glass: true }; };
+  var dF = function (a, b) { return { a: a, b: b, sill: 0, head: 7 }; };
+  var gdF = function (a, b) { return { a: a, b: b, sill: 0, head: 7, glass: true }; };
+
+  var slabsF = [
+    [0, 0, 11.9, 14.4], [11.9, 8.4, 23.4, 14.4], [15, 14.4, 23.4, 19.4], [16.7, 19.4, 23.4, 23.5],
+    [0, 23.5, 16.6, 37.8], [16.6, 23.5, 23.4, 37.8], [23.4, 8.4, 30.8, 20.7],
+    [23.4, 20.7, 30.8, 29.7], [30.8, 14.4, 42.5, 27.8]
+  ];
+
+  function buildFirstWalls() {
+    clear(gFwalls); clear(gRoof2);
+    // north-west bedroom, 11'-4" x 14'-4"
+    wallF(0, 0, 11.7, 0);
+    wallF(0, 0, 0, 14.4, [gdF(2.5, 11.5)]);
+    wallF(11.7, 0, 11.7, 14.4);
+    wallF(0, 14.4, 11.7, 14.4, [dF(5.8, 8.3)]);
+    // west wall of the lounge zone, above the glass doors to the sitout
+    wallF(0, 14.4, 0, 23.5, [{ a: 14.8, b: 22.6, sill: 0, head: 30 }]);
+    // family lounge
+    wallF(11.7, 8.4, 23.4, 8.4, [wF(13, 22.3, 2.5)]);
+    wallF(23.4, 8.4, 23.4, 15.8);
+    // toilet and lobby, north-east
+    wallF(23.4, 8.4, 30.8, 8.4, [wF(25.5, 28.5, 4.5)]);
+    wallF(23.4, 15.8, 30.8, 15.8, [dF(28.3, 30.4)]);
+    wallF(23.4, 20.2, 30.8, 20.2);
+    wallF(30.8, 8.4, 30.8, 29.7, [dF(16.1, 19)]);
+    // lower toilet, lobby and dresser
+    wallF(23.4, 20.2, 23.4, 37.8, [dF(25.6, 28.2)]);
+    wallF(23.4, 29.7, 30.8, 29.7, [wF(24.5, 29.5, 4)]);
+    wallF(16.6, 23.5, 23.4, 23.5, [dF(20.3, 23)]);
+    wallF(16.6, 37.8, 23.4, 37.8);
+    // master bedroom, 16'-0" x 14'-4"
+    wallF(0, 23.5, 16.6, 23.5);
+    wallF(0, 23.5, 0, 37.8, [gdF(27, 36.5)]);
+    wallF(0, 37.8, 16.6, 37.8, [wF(0.8, 9.5), gdF(10.3, 12.8), wF(13.5, 16)]);
+    wallF(16.6, 23.5, 16.6, 37.8);
+    // east bedroom, 11'-0" x 13'-3"
+    wallF(30.8, 14.4, 42.5, 14.4);
+    wallF(42.5, 14.4, 42.5, 27.8, [wF(17.1, 25.1, 2.5)]);
+    wallF(30.8, 27.8, 42.5, 27.8, [gdF(32.5, 41)]);
+    pillars(gFwalls, PILLARS_F, TOPF, TOPF + H);
+    // roof over the first floor
+    slabsF.forEach(function (r) { boxF(gRoof2, r[0] - 0.4, r[1] - 0.4, r[2] + 0.4, r[3] + 0.4, TOPF + H, TOPF + H + 0.6, M.roof); });
+  }
+
+  function balconyF(x0, z0, x1, z1, sides) {
+    var lv = TOPF - 0.3;
+    boxF(gFstatic, x0, z0, x1, z1, lv - 0.4, lv, M.stair);
+    var r = 0.2;
+    function rail(a0, b0, a1, b1) { boxF(gFstatic, a0, b0, a1, b1, lv, lv + 3.4, M.glass); boxF(gFstatic, a0, b0, a1, b1, lv + 3.4, lv + 3.55, M.col); }
+    if (sides.indexOf('W') >= 0) rail(x0, z0, x0 + r, z1);
+    if (sides.indexOf('E') >= 0) rail(x1 - r, z0, x1, z1);
+    if (sides.indexOf('N') >= 0) rail(x0, z0, x1, z0 + r);
+    if (sides.indexOf('S') >= 0) rail(x0, z1 - r, x1, z1);
+  }
+
+  function buildFirstStatic() {
+    var fm = new THREE.MeshLambertMaterial({ color: 0xe6dcc8 });
+    var fw = new THREE.MeshLambertMaterial({ color: 0xbcd0d6 });
+    slabsF.forEach(function (r) { boxF(gFstatic, r[0], r[1], r[2], r[3], TOPF - 0.5, TOPF, fm); });
+    boxF(gFstatic, 23.4, 8.4, 30.8, 15.8, TOPF, TOPF + 0.02, fw);
+    boxF(gFstatic, 23.4, 20.7, 30.8, 29.7, TOPF, TOPF + 0.02, fw);
+    balconyF(-4.7, 1.8, 0, 11.7, 'WNS');
+    balconyF(-4.7, 27, 0, 38.6, 'WNS');
+    balconyF(0.9, 37.8, 22.6, 42.9, 'SWE');
+    balconyF(31.4, 27.8, 41.9, 32.9, 'SWE');
+    // railing around the stair opening
+    boxF(gFstatic, 16.5, 19.4, 16.7, 23.5, TOPF, TOPF + 3.4, M.glass);
+    boxF(gFstatic, 11.9, 14.3, 15, 14.5, TOPF, TOPF + 3.4, M.glass);
+    // balcony doors of the rooms: leaves about 3 ft wide with frames, rails and handles
+    function doorSet(vert, fixed, a, b) {
+      var n = Math.max(2, Math.round((b - a) / 3)), st = (b - a) / n, i, pos;
+      function bx(u0, u1, y0, y1, depth) {
+        if (vert) boxF(gFstatic, fixed - depth, u0, fixed + depth, u1, TOPF + y0, TOPF + y1, M.col);
+        else boxF(gFstatic, u0, fixed - depth, u1, fixed + depth, TOPF + y0, TOPF + y1, M.col);
+      }
+      for (i = 0; i <= n; i++) { pos = a + st * i; bx(pos - 0.09, pos + 0.09, 0, 7, 0.22); }
+      bx(a, b, 6.85, 7.1, 0.22); bx(a, b, 0, 0.45, 0.22); bx(a, b, 3.4, 3.55, 0.18);
+      for (i = 1; i < n; i++) {
+        pos = a + st * i;
+        bx(pos - 0.32, pos - 0.2, 3.1, 4.5, 0.32); bx(pos + 0.2, pos + 0.32, 3.1, 4.5, 0.32);
+      }
+    }
+    doorSet(true, 0, 2.5, 11.5);
+    doorSet(true, 0, 27, 36.5);
+    doorSet(false, 37.8, 10.3, 12.8);
+    doorSet(false, 27.8, 32.5, 41);
+    // door to the sitout: double glass door with frame, standing on the sitout level
+    var sd = 7.5;
+    [15.8, 17.85, 19.9].forEach(function (z) { boxF(gFstatic, -0.22, z - 0.1, 0.22, z + 0.1, sd, sd + 7, M.col); });
+    boxF(gFstatic, -0.22, 15.7, 0.22, 20, sd + 6.9, sd + 7.2, M.col);
+    boxF(gFstatic, -0.12, 15.9, 0.12, 17.75, sd, sd + 6.9, M.glass);
+    boxF(gFstatic, -0.12, 17.95, 0.12, 19.8, sd, sd + 6.9, M.glass);
+    boxF(gFstatic, -0.3, 17.55, 0.3, 17.7, sd + 3, sd + 4.6, M.wood);
+    boxF(gFstatic, -0.3, 18.0, 0.3, 18.15, sd + 3, sd + 4.6, M.wood);
+    // beds, wardrobes, lounge sofa
+    boxF(gFstatic, 2.8, 0.8, 9, 7.2, TOPF, TOPF + 1.7, M.linen);
+    boxF(gFstatic, 2.8, 0.5, 9, 1, TOPF, TOPF + 3.4, M.wood);
+    boxF(gFstatic, 3.5, 24.3, 11.5, 31, TOPF, TOPF + 1.7, M.linen);
+    boxF(gFstatic, 3.5, 24, 11.5, 24.5, TOPF, TOPF + 3.4, M.wood);
+    boxF(gFstatic, 36, 19.5, 42, 25.5, TOPF, TOPF + 1.7, M.linen);
+    boxF(gFstatic, 41.6, 19.5, 42.2, 25.5, TOPF, TOPF + 3.4, M.wood);
+    boxF(gFstatic, 17.5, 12, 22.5, 13.8, TOPF, TOPF + 2.4, M.sofa);
+    boxF(gFstatic, 18.5, 10, 21, 11.2, TOPF, TOPF + 1.5, M.wood);
+    boxF(gFstatic, 17, 24.2, 17.6, 37.4, TOPF, TOPF + 7, M.wood);
+    boxF(gFstatic, 22.4, 29.5, 23, 37.4, TOPF, TOPF + 7, M.wood);
+    // steps from the lounge floor down to the sitout level are the 5 stair steps already built on the ground floor group
+  }
+
+  function buildFirstLabels() {
+    var y = TOPF + 5.2;
+    label('Bedroom', "11'-4\" x 14'-4\"", 6, 7.5, gFlabels, y, true);
+    label('Family lounge', "11'-0\" x 10'-6\"", 19.5, 12.5, gFlabels, y, true);
+    label('Toilet', "7'-3\" x 7'-6\"", 27, 12, gFlabels, y, true);
+    label('Lobby', "7'-3\" x 4'-0\"", 27, 18, gFlabels, y, true);
+    label('Bedroom', "11'-0\" x 13'-3\"", 36.5, 21, gFlabels, y, true);
+    label('Toilet', "7'-3\" x 7'-6\"", 27, 25, gFlabels, y, true);
+    label('Lobby', "6'-9\" x 5'-0\"", 20, 26, gFlabels, y, true);
+    label('Master bedroom', "16'-0\" x 14'-4\"", 8, 30.5, gFlabels, y, true);
+    label('Dresser', "6'-9\" x 9'-0\"", 20, 33.5, gFlabels, y, true);
+    label('Sitout', "few steps below first floor", -5.5, 19, gFlabels, 7.5 + 4.2, true);
+  }
+
+
+  // ---------- top floor (plan FP02), same grid in feet ----------
+  var T2 = 21.0, LA = 7.2, LB = 3.4;   // top floor level, rise of flight A and flight B
+  function wallT(x0, z0, x1, z1, ops) {
+    ops = (ops || []).slice().sort(function (p, q) { return p.a - q.a; });
+    var t = T / 2, horiz = z0 === z1;
+    var s0 = (horiz ? Math.min(x0, x1) : Math.min(z0, z1)) - t;
+    var e0 = (horiz ? Math.max(x0, x1) : Math.max(z0, z1)) + t;
+    var fixed = horiz ? z0 : x0;
+    function piece(a, b, y0, y1, mat) {
+      if (b - a < 0.02 || y1 - y0 <= 0) return;
+      if (horiz) boxF(gTwalls, a, fixed - t, b, fixed + t, T2 + y0, T2 + y1, mat);
+      else boxF(gTwalls, fixed - t, a, fixed + t, b, T2 + y0, T2 + y1, mat);
+    }
+    var cur = s0;
+    ops.forEach(function (o) {
+      piece(cur, o.a, 0, H, M.wall);
+      if (o.sill > 0) piece(o.a, o.b, 0, o.sill, M.wall);
+      piece(o.a, o.b, Math.min(o.head, H), H, M.wall);
+      if (o.glass) piece(o.a, o.b, o.sill, Math.min(o.head, H), M.glass);
+      cur = o.b;
+    });
+    piece(cur, e0, 0, H, M.wall);
+  }
+  // leaves about 3 ft wide with frames, rails and handles (g, base height, orientation, wall line, span)
+  function doorSetG(g, base, vert, fixed, a, b) {
+    var n = Math.max(2, Math.round((b - a) / 3)), st = (b - a) / n, i, pos;
+    function bx(u0, u1, y0, y1, depth) {
+      if (vert) boxF(g, fixed - depth, u0, fixed + depth, u1, base + y0, base + y1, M.col);
+      else boxF(g, u0, fixed - depth, u1, fixed + depth, base + y0, base + y1, M.col);
+    }
+    for (i = 0; i <= n; i++) { pos = a + st * i; bx(pos - 0.09, pos + 0.09, 0, 7, 0.22); }
+    bx(a, b, 6.85, 7.1, 0.22); bx(a, b, 0, 0.45, 0.22); bx(a, b, 3.4, 3.55, 0.18);
+    for (i = 1; i < n; i++) { pos = a + st * i; bx(pos - 0.32, pos - 0.2, 3.1, 4.5, 0.32); bx(pos + 0.2, pos + 0.32, 3.1, 4.5, 0.32); }
+  }
+  var slabsT = [
+    [0, 0, 11.9, 14.4], [11.9, 3.8, 35, 14.4], [15, 14.4, 30.8, 19.4], [16.7, 19.4, 30.8, 20.1],
+    [16.7, 20.1, 20.4, 23.4], [20.4, 20.1, 30.8, 29.7], [12.5, 23.4, 20.4, 27.2], [0, 23.4, 12.5, 33.9],
+    [12.5, 27.2, 25.8, 33.9], [0, 33.9, 25.8, 37.8], [30.8, 14.4, 42.5, 27.8]
+  ];
+
+  function buildTopWalls() {
+    clear(gTwalls); clear(gRoof3);
+    var gd = function (a, b) { return { a: a, b: b, sill: 0, head: 7, glass: true }; };
+    // sun room, 11'-0" x 14'-4"
+    wallT(0, 0, 11.9, 0, [wF(1.8, 10.1, 2.5)]);
+    wallT(0, 0, 0, 14.4, [gd(2.5, 11.5)]);
+    wallT(11.9, 0, 11.9, 14.4, [gd(4.5, 12.5)]);
+    wallT(0, 14.4, 11.9, 14.4, [dF(9.4, 11.9)]);
+    // lobby, 7'-10" x 12'-3", north wall onto the terrace
+    wallT(11.9, 14.4, 30.8, 14.4, [gd(20.4, 24.2)]);
+    // west wall of the stair lobby: door to the balcony at the landing level, 17'-7" above ground
+    var LV = TOPF + LA, wt = T / 2;
+    function wp(a, b, y0, y1, mat) { boxF(gTwalls, -wt, a, wt, b, y0, y1, mat); }
+    var GT = LV + 8.5;   // glazing runs from the sitout glass doors up to the canopy
+    boxF(gTwalls, -0.1, 14.8, 0.1, 22.6, 14.5, GT, M.glass);
+    wp(14.8, 22.6, GT, T2 + H, M.wall);
+    [14.8, 15.5, 18, 20.5, 22.6].forEach(function (z) { boxF(gTwalls, -0.22, z - 0.09, 0.22, z + 0.09, 14.5, GT, M.col); });
+    boxF(gTwalls, -0.22, 14.8, 0.22, 22.6, LV + 7, LV + 7.25, M.col);
+    boxF(gTwalls, -0.22, 14.8, 0.22, 22.6, GT - 0.25, GT, M.col);
+    boxF(gTwalls, -0.22, 14.8, 0.22, 22.6, 14.5, 14.75, M.col);
+    doorSetG(gTwalls, LV, true, 0, 15.5, 20.5);
+    // pooja, 12'-3" x 10'-0"
+    wallT(0, 23.4, 12.5, 23.4);
+    wallT(0, 23.4, 0, 33.9, [gd(24.6, 32.7)]);
+    wallT(0, 33.9, 12.5, 33.9, [wF(1.2, 11.3, 2.5)]);
+    wallT(12.5, 26.8, 12.5, 33.9);
+    // lobby south doors to the terrace
+    wallT(12.5, 27.2, 20.4, 27.2, [gd(13, 19.9)]);
+    // store and toilet
+    wallT(20.4, 20.1, 25.6, 20.1, [dF(21, 23.5)]);
+    wallT(20.4, 20.1, 20.4, 29.7);
+    wallT(20.4, 29.7, 25.6, 29.7, [wF(21.5, 24.5, 3.5)]);
+    wallT(25.6, 20.1, 25.6, 29.7);
+    wallT(25.6, 20.1, 30.8, 20.1, [dF(26.2, 28.4)]);
+    wallT(25.6, 29.3, 30.8, 29.3, [wF(26, 30, 4.5)]);
+    // east bedroom, 11'-0" x 13'-3"
+    wallT(30.8, 14.4, 30.8, 29.7, [dF(16.1, 19.4)]);
+    wallT(30.8, 14.4, 42.5, 14.4);
+    wallT(42.5, 14.4, 42.5, 27.8, [wF(17.1, 25.1, 2.5)]);
+    wallT(30.8, 27.8, 42.5, 27.8, [gd(32.5, 41)]);
+    doorSetG(gTstatic, T2, false, 27.8, 32.5, 41);
+    doorSetG(gTwalls, T2, true, 11.9, 4.5, 12.5);
+    doorSetG(gTwalls, T2, true, 0, 2.5, 11.5);
+    doorSetG(gTwalls, T2, true, 0, 24.6, 32.7);
+    doorSetG(gTwalls, T2, false, 14.4, 20.4, 24.2);
+    doorSetG(gTwalls, T2, false, 27.2, 13, 19.9);
+    pillars(gTwalls, PILLARS_T, T2, T2 + H);
+    buildRoofs();
+  }
+
+  // pitched tile roofs. They stop at the walls plus a 1'-4" overhang and leave the terraces open.
+  function tri(a, p, q, r) { a.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]); }
+  function quad(a, p, q, r, u) { tri(a, p, q, r); tri(a, p, r, u); }
+  function mk(a, mat) {
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); geo.computeVertexNormals();
+    gRoof3.add(new THREE.Mesh(geo, mat));
+  }
+  function gableRoof(x0, z0, x1, z1, y, rise, alongX, gmat) {
+    var sl = [], gb = [], xm = (x0 + x1) / 2, zm = (z0 + z1) / 2, r1, r2;
+    if (alongX) {
+      r1 = [x0, y + rise, zm]; r2 = [x1, y + rise, zm];
+      quad(sl, [x0, y, z0], [x1, y, z0], r2, r1); quad(sl, [x0, y, z1], [x1, y, z1], r2, r1);
+      tri(gb, [x0, y, z0], [x0, y, z1], r1); tri(gb, [x1, y, z0], [x1, y, z1], r2);
+    } else {
+      r1 = [xm, y + rise, z0]; r2 = [xm, y + rise, z1];
+      quad(sl, [x0, y, z0], [x0, y, z1], r2, r1); quad(sl, [x1, y, z0], [x1, y, z1], r2, r1);
+      tri(gb, [x0, y, z0], [x1, y, z0], r1); tri(gb, [x0, y, z1], [x1, y, z1], r2);
+    }
+    mk(sl, M.tile); mk(gb, gmat || M.gable);
+  }
+  function buildRoofs() {
+    var y = T2 + H;
+    gableRoof(-1.3, -1.3, 13.2, 15.7, y, 3.6, true, M.brick); // sun room, brick gable end
+    // skylight in the sun room roof, on the slope facing the terrace
+    var sk = [], zS = 15.7, zR = 7.2, q0 = 0.28, q1 = 0.82;
+    function sp(x, t) { return [x, y + 3.6 * t + 0.06, zS + (zR - zS) * t]; }
+    quad(sk, sp(2.5, q0), sp(10, q0), sp(10, q1), sp(2.5, q1)); mk(sk, M.sky);
+    gableRoof(-2.5, 13.1, 30.8, 24.8, y, 5.4, true);          // lobby and stair, the tallest gable
+    gableRoof(19.1, 18.8, 30.8, 31, y, 3.8, true);            // store and toilet
+    gableRoof(-1.3, 22.1, 13.8, 35.2, y, 4.2, true);          // pooja
+    gableRoof(29.5, 13.1, 43.8, 29.1, y, 4.3, true);          // east bedroom
+    boxF(gRoof3, 11.2, 23.4, 21.7, 28.5, y, y + 0.4, M.roof); // small flat roof over the lobby end
+    // hipped canopy over the top balcony, just above the glazing
+    var cy = TOPF + LA + 8.5, cr = 2.6, cx0 = -7.4, cx1 = 0.4, cxm = (cx0 + cx1) / 2 - 0.4, ca = [];
+    quad(ca, [cx0, cy, 13], [cx0, cy, 26], [cxm, cy + cr, 22.4], [cxm, cy + cr, 16.6]);
+    quad(ca, [cx1, cy, 13], [cx1, cy, 26], [cxm, cy + cr, 22.4], [cxm, cy + cr, 16.6]);
+    tri(ca, [cx0, cy, 13], [cx1, cy, 13], [cxm, cy + cr, 16.6]);
+    tri(ca, [cx0, cy, 26], [cx1, cy, 26], [cxm, cy + cr, 22.4]);
+    mk(ca, M.tile);
+  }
+
+  function buildTopStatic() {
+    var fm = new THREE.MeshLambertMaterial({ color: 0xe6dcc8 });
+    slabsT.forEach(function (r) { boxF(gTstatic, r[0], r[1], r[2], r[3], T2 - 0.6, T2, fm); });
+    // railings on the open terraces: north terrace east and north edges, south terrace south and east edges
+    function rail(x0, z0, x1, z1) { boxF(gTstatic, x0, z0, x1, z1, T2, T2 + 3.4, M.glass); boxF(gTstatic, x0, z0, x1, z1, T2 + 3.4, T2 + 3.55, M.col); }
+    rail(11.9, 3.8, 35, 4); rail(34.8, 3.8, 35, 14.4);
+    rail(0, 37.6, 25.8, 37.8); rail(25.6, 29.7, 25.8, 37.8); rail(0, 33.9, 0.2, 37.8);
+    // railing at the stair opening
+    rail(16.5, 19.4, 16.7, 23.4);
+    // stair: flight A rises west from the first floor level, landing at about 2/3 height, then 6 steps after a 180 degree turn
+    var n1 = 12, n2 = 6, xs = 16.7, xe = 10, i, a0, b0, th, LV = TOPF + LA;
+    for (i = 0; i < n1; i++) {
+      a0 = xs - (xs - xe) * (i + 1) / n1; b0 = xs - (xs - xe) * i / n1; th = TOPF + (LA / n1) * (i + 1);
+      boxF(gTstatic, a0, 19.4, b0, 22.9, th - 0.5, th, M.stair);
+    }
+    boxF(gTstatic, 7, 19, 10, 23, LV - 0.5, LV, M.stair);
+    boxF(gTstatic, 7, 15.4, 10, 19, LV - 0.5, LV, M.stair);
+    for (i = 0; i < n2; i++) {
+      a0 = 10 + 5 * i / n2; b0 = 10 + 5 * (i + 1) / n2; th = LV + (LB / n2) * (i + 1);
+      boxF(gTstatic, a0, 15.4, b0, 19, th - 0.5, th, M.stair);
+    }
+    // landing lobby and balcony a few steps below the top floor
+    boxF(gTstatic, 0, 14.4, 7, 23.5, LV - 0.5, LV, M.stair);
+    boxF(gTstatic, -6, 14.9, 0, 25.3, LV - 0.4, LV, M.stair);
+    function brail(x0, z0, x1, z1) { boxF(gTstatic, x0, z0, x1, z1, LV, LV + 3.4, M.glass); boxF(gTstatic, x0, z0, x1, z1, LV + 3.4, LV + 3.55, M.col); }
+    brail(-6, 14.9, -5.8, 25.3); brail(-6, 14.9, 0, 15.1); brail(-6, 25.1, 0, 25.3);
+    // furniture
+    boxF(gTstatic, 36, 19.5, 42, 25.5, T2, T2 + 1.7, M.linen);
+    boxF(gTstatic, 41.6, 19.5, 42.2, 25.5, T2, T2 + 3.4, M.wood);
+    boxF(gTstatic, 1, 9.5, 5.5, 13.5, T2, T2 + 2.4, M.sofa);
+    boxF(gTstatic, 7, 11, 9.5, 12.5, T2, T2 + 1.4, M.wood);
+    boxF(gTstatic, 4, 23.8, 8.5, 25.2, T2, T2 + 3.2, M.wood);
+  }
+
+  function buildTopLabels() {
+    var y = T2 + 5.5;
+    label('Sun room', "11'-0\" x 14'-4\"", 6, 7, gTlabels, y, true);
+    label('Terrace', "20'-7\" x 10'-6\"", 23.5, 9, gTlabels, y, true);
+    label('Lobby', "7'-10\" x 12'-3\"", 19, 17, gTlabels, y, true);
+    label('Pooja', "12'-3\" x 10'-0\"", 6, 29, gTlabels, y, true);
+    label('Store', "unnamed on plan", 23, 25, gTlabels, y, true);
+    label('Toilet', "5'-0\" x 9'-0\"", 28.5, 24.5, gTlabels, y, true);
+    label('Bedroom', "11'-0\" x 13'-3\"", 36.5, 20.5, gTlabels, y, true);
+    label('Terrace', "30'-7\" x 8'-10\"", 14, 33.5, gTlabels, y, true);
+    label('Balcony', "few steps below top floor", -3, 20, gTlabels, TOPF + LA + 4.5, true);
+  }
+
+  function buildStatic() {
+    var fl = [
+      ['kitchen', 420, 160, 553, 340, 1], ['lobby', 440, 340, 553, 447, 0.05],
+      ['dining', 553, 258, 727, 398, 1], ['hall', 442, 447, 727, 622, 1],
+      ['store', 727, 277, 825, 357, 1], ['bed', 825, 340, 971, 508, 1],
+      ['toilet', 727, 442, 825, 525, 1]
+    ];
+    fl.forEach(function (f) { boxPx(gStatic, f[1], f[2], f[3], f[4], -0.2, f[5], new THREE.MeshLambertMaterial({ color: floorColors[f[0]] })); });
+    // passage between store and toilet, and dining to bedroom door
+    boxPx(gStatic, 727, 357, 825, 442, -0.2, 1, new THREE.MeshLambertMaterial({ color: floorColors.dining }));
+    boxPx(gStatic, 553, 340, 727, 447, -0.2, 1, new THREE.MeshLambertMaterial({ color: floorColors.dining }));
+    // dog-leg stair: flight 1 rises to the left to a landing at about 2/3 height, flight 2 turns north
+    var n1 = 11, xa = 565, xb = 649, lift1 = 6.5, i;
+    for (i = 0; i < n1; i++) {
+      var a = xb - (xb - xa) * (i + 1) / n1, b = xb - (xb - xa) * i / n1;
+      boxPx(gStatic, a, 402, b, 446, 0.9, 1 + (lift1 / n1) * (i + 1), M.stair);
+    }
+    boxPx(gStatic, 528, 398, 565, 447, 0.9, 1 + lift1, M.stair);
+    // flight 2: 5 steps after a 180 degree turn, running back east beside flight 1
+    var n2 = 5, xc = 565, xd = 627, lift2 = 2.9;
+    for (i = 0; i < n2; i++) {
+      var c = xc + (xd - xc) * i / n2, d = xc + (xd - xc) * (i + 1) / n2;
+      var tt = 1 + lift1 + (lift2 / n2) * (i + 1);
+      boxPx(gStatic, c, 352, d, 398, tt - 0.5, tt, M.stair);
+    }
+    boxPx(gStatic, 528, 352, 565, 398, lift1 + 0.5, 1 + lift1, M.stair);
+    // upper lobby at first floor level where the flights meet, above the entry
+    var top = 1 + lift1 + lift2;
+    var bal = 1 + lift1;   // balcony is level with the landing, below the 5 small steps up to the first floor
+    // sitout, below the first floor level: 10'-5" x 12'-5" outside the entry wall, joined to the landing
+    boxPx(gStatic, 440, 340, 528, 447, bal - 0.5, bal, M.stair);
+    boxPx(gStatic, 310, 319, 440, 474, bal - 0.5, bal, M.stair);
+    boxPx(gStatic, 310, 319, 314, 474, bal, bal + 3.4, M.glass);
+    boxPx(gStatic, 310, 319, 440, 323, bal, bal + 3.4, M.glass);
+    boxPx(gStatic, 310, 470, 440, 474, bal, bal + 3.4, M.glass);
+    boxPx(gStatic, 310, 319, 314, 474, bal + 3.4, bal + 3.6, M.col);
+    // porch columns below the sitout
+    boxPx(gStatic, 310, 319, 320, 329, 0, bal - 0.5, M.stair);
+    boxPx(gStatic, 310, 464, 320, 474, 0, bal - 0.5, M.stair);
+    // sofa set around the coffee table
+    boxPx(gStatic, 480, 505, 510, 600, 1, 2.6, M.sofa);
+    boxPx(gStatic, 675, 505, 705, 600, 1, 2.6, M.sofa);
+    boxPx(gStatic, 480, 570, 705, 600, 1, 2.6, M.sofa);
+    boxPx(gStatic, 548, 526, 596, 550, 1, 2.0, M.wood);
+    // bed, pillows and wardrobe
+    boxPx(gStatic, 880, 392, 950, 468, 1, 2.2, M.linen);
+    boxPx(gStatic, 936, 392, 950, 468, 1, 3.6, M.wood);
+    boxPx(gStatic, 832, 342, 905, 367, 1, 7, M.wood);
+    // kitchen counter
+    boxPx(gStatic, 424, 170, 440, 330, 1, 3.0, M.wood);
+    // dining table
+    boxPx(gStatic, 600, 300, 680, 350, 1, 2.6, M.wood);
+    // site boundary
+    var pts = [[385,95],[585,70],[580,110],[1055,305],[1048,315],[1030,438],[940,580],[775,568],[738,693],[455,650],[228,600]];
+    var g = new THREE.BufferGeometry().setFromPoints(pts.map(function (p) { return new THREE.Vector3(fx(p[0]), 0.02, fz(p[1])); }));
+    var line = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: 0xe0a020 }));
+    gStatic.add(line);
+    // existing building
+    boxPx(gExist, 185, 80, 383, 528, 0, 24, M.exist);
+  }
+
+  function label(text, sub, px, pz, tgt, yy, isFt) {
+    var c = document.createElement('canvas'); c.width = 512; c.height = 160;
+    var x = c.getContext('2d');
+    x.fillStyle = 'rgba(20,24,26,0.78)';
+    var r = 16; x.beginPath(); x.moveTo(r, 8); x.arcTo(504, 8, 504, 152, r); x.arcTo(504, 152, 8, 152, r); x.arcTo(8, 152, 8, 8, r); x.arcTo(8, 8, 504, 8, r); x.fill();
+    x.fillStyle = '#fff'; x.textAlign = 'center';
+    x.font = '600 48px Inter, system-ui, sans-serif'; x.fillText(text, 256, 74);
+    x.fillStyle = '#e0b99c'; x.font = '400 36px Inter, system-ui, sans-serif'; x.fillText(sub, 256, 124);
+    var tex = new THREE.CanvasTexture(c);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    sp.scale.set(9, 2.8, 1); sp.position.set(isFt ? px : fx(px), yy || 5.2, isFt ? pz : fz(pz)); sp.renderOrder = 10;
+    (tgt || gLabels).add(sp);
+  }
+  function buildLabels() {
+    label('Kitchen', "10'-9\" x 14'-9\"", 487, 250);
+    label('Dining / family', "14'-0\" x 11'-0\"", 640, 330);
+    label('Entry lobby', "7'-0\" x 7'-0\"", 484, 395);
+    label('Drawing hall', "22'-9\" x 14'-0\"", 585, 530);
+    label('Store', "7'-3\" x 6'-0\"", 771, 318);
+    label('Bedroom', "11'-0\" x 14'-6\"", 885, 420);
+    label('Toilet', "7'-3\" x 6'-9\"", 771, 484);
+  }
+
+  buildStatic(); buildFirstStatic(); buildTopStatic(); buildWalls(); buildLabels(); buildFirstLabels(); buildTopLabels();
+  gRoof.visible = false;
+  gExist.visible = false;
+
+  // views
+  var target = new THREE.Vector3(fx(690), 3, fz(400));
+  function setView(pos) {
+    camera.position.copy(pos); controls.target.copy(target); controls.update();
+  }
+  function viewPersp() { target.set(fx(690), 10, fz(400)); setView(new THREE.Vector3(fx(690) - 38, 64, fz(400) + 78)); }
+  function viewFront() { target.set(18, 16, 19); setView(new THREE.Vector3(-50, 40, 20)); }
+  function viewTopF() { target.set(21, 24, 19); setView(new THREE.Vector3(-18, 72, 86)); }
+  function viewFirst() { target.set(21, 10, 20); setView(new THREE.Vector3(-8, 40, 62)); }
+  function viewTop() { target.set(fx(690), 0, fz(400)); setView(new THREE.Vector3(fx(690), 88, fz(400) + 0.01)); }
+  function viewHall() { target.set(fx(720), 4.5, fz(500)); setView(new THREE.Vector3(fx(470), 6, fz(600))); }
+  document.getElementById('vPersp').onclick = viewPersp;
+  document.getElementById('vTop').onclick = viewTop;
+  document.getElementById('vHall').onclick = viewHall;
+  document.getElementById('vFirst').onclick = viewFirst;
+  document.getElementById('vTopF').onclick = viewTopF;
+  document.getElementById('vFront').onclick = viewFront;
+
+  function refresh() {
+    var g = document.getElementById('tG').checked, f = document.getElementById('tF').checked,
+        t = document.getElementById('tT').checked,
+        r = document.getElementById('tRoof').checked, l = document.getElementById('tLabels').checked;
+    gG.visible = g; gF.visible = f; gT.visible = t;
+    gRoof.visible = r && g && !f && !t;
+    gRoof2.visible = r && f && !t;
+    gRoof3.visible = r && t;
+    gLabels.visible = l; gFlabels.visible = l; gTlabels.visible = l;
+  }
+  ['tG', 'tF', 'tT', 'tRoof', 'tLabels'].forEach(function (id) { document.getElementById(id).onchange = refresh; });
+  refresh();
+  document.getElementById('tExist').onchange = function (e) { gExist.visible = e.target.checked; };
+  function fmt(h) { var f = Math.floor(h), i = Math.round((h - f) * 12); return f + "'-" + i + '"'; }
+  document.getElementById('rH').oninput = function (e) {
+    H = parseFloat(e.target.value); document.getElementById('hOut').textContent = fmt(H); buildWalls();
+  };
+
+  // theme
+  function dark() {
+    var t = document.documentElement.getAttribute('data-theme');
+    if (t) return t === 'dark';
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  function applyTheme() {
+    var cs = getComputedStyle(document.documentElement);
+    var bg = cs.getPropertyValue('--bg').trim(), gr = cs.getPropertyValue('--ground').trim();
+    scene.background = new THREE.Color(bg || '#f1f2f0');
+    M.ground.color.set(gr || '#cfd6cb');
+    scene.fog = new THREE.Fog(new THREE.Color(bg || '#f1f2f0'), 160, 320);
+    M.exist.color.set(dark() ? 0x6c7473 : 0x9a9a9a);
+  }
+  applyTheme();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) {}
+  new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  function resize() {
+    var w = stage.clientWidth, h = stage.clientHeight;
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+  resize(); viewPersp();
+
+  (function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+})();
+</script>
+
+</body>
+</html>
